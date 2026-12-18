@@ -1,0 +1,7 @@
+pi-herdr-activity
+Copyright 2026 Kazim Shah
+
+Includes a modified version of Herdr's Pi integration (Apache License 2.0),
+from the Herdr contributors, src/integration/assets/pi/herdr-agent-state.ts,
+integration version 9: https://github.com/herdrdev/herdr
+Changes include typed, session-scoped reporting and subagent lifecycle tracking.

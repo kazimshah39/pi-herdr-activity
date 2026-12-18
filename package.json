@@ -1,0 +1,55 @@
+{
+  "name": "pi-herdr-activity",
+  "version": "0.1.0",
+  "description": "Keep Herdr’s sidebar working while Pi delegates to background subagents.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Kazim Shah (https://github.com/kazimshah39)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kazimshah39/pi-herdr-activity.git"
+  },
+  "homepage": "https://github.com/kazimshah39/pi-herdr-activity#readme",
+  "bugs": {
+    "url": "https://github.com/kazimshah39/pi-herdr-activity/issues"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi-coding-agent",
+    "pi-subagents",
+    "herdr",
+    "terminal"
+  ],
+  "files": [
+    "src/",
+    "CHANGELOG.md",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test",
+    "prepublishOnly": "npm run check"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "^22.19.0",
+    "typescript": "~5.9.3"
+  }
+}
