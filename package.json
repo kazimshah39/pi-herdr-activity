@@ -1,6 +1,6 @@
 {
   "name": "pi-herdr-activity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Keep Herdr’s sidebar working while Pi delegates to background subagents.",
   "type": "module",
   "license": "Apache-2.0",

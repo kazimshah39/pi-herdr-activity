@@ -5,6 +5,11 @@ import { posix, win32 } from 'node:path';
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 
 export type State = 'working' | 'blocked' | 'idle';
+export interface Output {
+  refresh(ctx: ExtensionContext, reason?: string): void;
+  publish(state: State, message?: string): void;
+  close(): void;
+}
 type Report = { method: string; params: Record<string, unknown> };
 
 // Herdr's native Pi session restore and session replacement require this exact pair.
@@ -36,7 +41,7 @@ function deliver(endpoint: string, line: string, signal: AbortSignal, timeout: n
   });
 }
 
-export function reporter(socketPath: string, pane: string) {
+export function reporter(socketPath: string, pane: string): Output {
   const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\' + socketPath : socketPath;
   const controller = new AbortController();
   const { signal } = controller;

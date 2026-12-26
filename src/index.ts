@@ -2,13 +2,14 @@
 // pi-subagents without importing it, reading transcripts or requesting model turns.
 import { randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { reporter } from './herdr.ts';
+import { programStatus } from './desktop.ts';
+import { reporter, type Output, type State } from './herdr.ts';
 
 type Child = { id: string; status?: string; notificationPending?: boolean; settling?: boolean };
 type ListReply = { success?: boolean; data?: { agents?: Child[] } };
 const handoffMs = 300; // pi-subagents briefly batches notices before waking an idle parent.
 
-function track(pi: ExtensionAPI, ctx: ExtensionContext, output: ReturnType<typeof reporter>) {
+function track(pi: ExtensionAPI, ctx: ExtensionContext, outputs: Output[]) {
   const children = new Map<string, string>();
   const workflows = new Set<string>();
   const blocks: (string | undefined)[] = [];
@@ -19,11 +20,15 @@ function track(pi: ExtensionAPI, ctx: ExtensionContext, output: ReturnType<typeo
   let stopped = false;
   const subscriptions: (() => void)[] = [];
 
+  function publish(state: State, message?: string) {
+    for (const output of outputs) output.publish(state, message);
+  }
+
   function update() {
     if (stopped) return;
-    if (blocks.length) output.publish('blocked', blocks.at(-1));
-    else if (parent || children.size || workflows.size || handoff) output.publish('working');
-    else output.publish('idle');
+    if (blocks.length) publish('blocked', blocks.at(-1));
+    else if (parent || children.size || workflows.size || handoff) publish('working');
+    else publish('idle');
   }
 
   function resetCheck() {
@@ -109,7 +114,7 @@ function track(pi: ExtensionAPI, ctx: ExtensionContext, output: ReturnType<typeo
     start(current: ExtensionContext) {
       resetCheck();
       parent = true;
-      output.refresh(current);
+      for (const output of outputs) output.refresh(current);
       update();
     },
     settle() {
@@ -120,22 +125,27 @@ function track(pi: ExtensionAPI, ctx: ExtensionContext, output: ReturnType<typeo
       stopped = true;
       resetCheck();
       for (const unsubscribe of subscriptions) unsubscribe();
-      output.close();
+      for (const output of outputs) output.close();
     },
   };
 }
 
 export default function register(pi: ExtensionAPI) {
-  const { HERDR_ENV, HERDR_SOCKET_PATH, HERDR_PANE_ID } = process.env;
-  if (HERDR_ENV !== '1' || !HERDR_SOCKET_PATH || !HERDR_PANE_ID) return;
+  const { HERDR_ENV, HERDR_SOCKET_PATH, HERDR_PANE_ID, HC_TERMINAL_ID } = process.env;
+  const multiplexer = HERDR_ENV === '1' && HERDR_SOCKET_PATH && HERDR_PANE_ID;
+  if (!multiplexer && !HC_TERMINAL_ID) return;
   let session: ReturnType<typeof track> | undefined;
   pi.on('session_start', (event, ctx) => {
     session?.close();
     session = undefined;
     if (ctx.mode !== 'tui') return;
-    const output = reporter(HERDR_SOCKET_PATH, HERDR_PANE_ID);
-    output.refresh(ctx, event.reason);
-    session = track(pi, ctx, output);
+    const outputs: Output[] = [];
+    if (multiplexer) outputs.push(reporter(HERDR_SOCKET_PATH, HERDR_PANE_ID));
+    const desktop = HC_TERMINAL_ID ? programStatus(ctx) : undefined;
+    if (desktop) outputs.push(desktop);
+    if (!outputs.length) return;
+    for (const output of outputs) output.refresh(ctx, event.reason);
+    session = track(pi, ctx, outputs);
   });
   pi.on('agent_start', (_, ctx) => session?.start(ctx));
   pi.on('agent_settled', (_, ctx) => {

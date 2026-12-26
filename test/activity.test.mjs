@@ -11,7 +11,7 @@ const PANE = 'test-pane';
 const SESSION = '/tmp/pi-test-session.jsonl';
 let importNumber = 0;
 
-async function harness(t, { mode = 'tui', idle = true } = {}) {
+async function harness(t, { mode = 'tui', idle = true, desktop = false } = {}) {
   // Keep the socket path short enough for macOS and Linux sockaddr_un.
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ha-'));
   const socketPath = path.join(dir, 's');
@@ -43,9 +43,11 @@ async function harness(t, { mode = 'tui', idle = true } = {}) {
     server.listen(socketPath, resolve);
   });
 
-  const previous = Object.fromEntries(['HERDR_ENV', 'HERDR_SOCKET_PATH', 'HERDR_PANE_ID']
+  const previous = Object.fromEntries(['HERDR_ENV', 'HERDR_SOCKET_PATH', 'HERDR_PANE_ID', 'HC_TERMINAL_ID']
     .map((key) => [key, process.env[key]]));
-  Object.assign(process.env, { HERDR_ENV: '1', HERDR_SOCKET_PATH: socketPath, HERDR_PANE_ID: PANE });
+  for (const key of Object.keys(previous)) delete process.env[key];
+  if (desktop) process.env.HC_TERMINAL_ID = 't1';
+  else Object.assign(process.env, { HERDR_ENV: '1', HERDR_SOCKET_PATH: socketPath, HERDR_PANE_ID: PANE });
   const hooks = new Map();
   const listeners = new Map();
   const events = {
@@ -71,8 +73,11 @@ async function harness(t, { mode = 'tui', idle = true } = {}) {
       hooks.get(name).push(handler);
     },
   };
+  const reported = [];
+  const terminal = { setProgramStatus: (status) => { reported.push(status); } };
   const ctx = {
     mode,
+    ui: { setWidget: (_key, content) => { content?.({ terminal }); } },
     hasUI: true,
     isIdle: () => idle,
     sessionManager: { getSessionFile: () => SESSION, getSessionId: () => 'test-session' },
@@ -107,7 +112,7 @@ async function harness(t, { mode = 'tui', idle = true } = {}) {
   // Cache-busting also resets module-level state between independent sessions.
   const { default: register } = await import(`../src/index.ts?test=${++importNumber}`);
   register(pi);
-  return { requests, states, waitFor, hook, events, agents, setAgent, setIdle: (value) => { idle = value; } };
+  return { requests, reported, terminal, states, waitFor, hook, events, agents, setAgent, setIdle: (value) => { idle = value; } };
 }
 
 async function expectState(h, state, after = 0) {
@@ -276,4 +281,40 @@ test('non-TUI sessions do not report, even when hasUI is true', async (t) => {
       assert.deepEqual(h.requests, []);
     });
   }
+});
+
+test('desktop app: done is held until background work ends', async (t) => {
+  const h = await harness(t, { desktop: true });
+  const pi = (state, extra = {}) => h.terminal.setProgramStatus({ state, app: 'pi', ...extra });
+  const words = () => h.reported.map((status) => status.state);
+  const original = h.terminal.setProgramStatus;
+  await h.hook('session_start', { reason: 'new' });
+  h.setIdle(false);
+  await h.hook('agent_start');
+  pi('working');
+  h.setAgent('a', 'running', 'started');
+  h.setIdle(true);
+  await h.hook('agent_settled');
+  pi('done', { message: 'my session' });
+  await delay(SETTLE_MS);
+  assert.ok(!words().includes('done'), 'done must wait for the subagent');
+  assert.equal(words().at(-1), 'working');
+
+  pi('error', { message: 'failed' });
+  assert.equal(words().at(-1), 'error');
+  pi('blocked', { kind: 'question' });
+  assert.equal(words().at(-1), 'blocked');
+  pi('done', { message: 'my session' });
+  assert.equal(words().at(-1), 'working');
+  h.events.emit('herdr:blocked', { active: true, label: 'Waiting for input' });
+  assert.deepEqual([h.reported.at(-1).state, h.reported.at(-1).message], ['blocked', 'Waiting for input']);
+  h.events.emit('herdr:blocked', { active: false });
+
+  h.setAgent('a', 'completed', 'completed');
+  await h.waitFor(() => words().at(-1) === 'done', 'held done');
+  assert.equal(words().filter((word) => word === 'done').length, 1);
+  assert.equal(h.reported.at(-1).message, 'my session');
+  assert.deepEqual(h.requests, [], 'no old Herdr socket calls');
+  await h.hook('session_shutdown');
+  assert.equal(h.terminal.setProgramStatus, original);
 });
